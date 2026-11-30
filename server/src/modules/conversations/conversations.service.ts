@@ -192,8 +192,9 @@ export class ConversationsService {
 
     const view = (await this.toView(callerId, created)) as DmConversationView;
     // Committed above; now notify the other participant so the DM appears in their list.
-    this.events.emit(AppEvent.ConversationCreated, {
+    await this.events.emitAsync(AppEvent.ConversationCreated, {
       conversationId: created.id,
+      participantIds: [callerId, otherUserId],
       recipientIds: [otherUserId],
     } satisfies ConversationCreatedPayload);
     return { conversation: view, created: true };

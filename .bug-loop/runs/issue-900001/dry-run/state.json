@@ -1,0 +1,73 @@
+{
+  "issue": {
+    "number": 900001,
+    "title": "Addition returns a difference",
+    "body": "In the synthetic local fixture, add(2, 3) returns -1. It should return 5. This fixture never refers to application code."
+  },
+  "phase": "done",
+  "attempts": 1,
+  "outputs": {
+    "triage": {
+      "verdict": "actionable",
+      "summary": "SIMULATION: addition subtracts the second operand",
+      "suspected_areas": [
+        "frontend/src/add.ts"
+      ]
+    },
+    "repro": {
+      "verdict": "reproduced",
+      "summary": "SIMULATION: added addition regression",
+      "test_files": [
+        "frontend/src/add.bug-loop.test.ts"
+      ],
+      "failure_reason": "Expected 5, got -1"
+    },
+    "fix": {
+      "summary": "SIMULATION fixer-only reasoning: use addition"
+    },
+    "review": {
+      "verdict": "approve",
+      "notes": [
+        "SIMULATION: approved"
+      ]
+    }
+  },
+  "gates": [
+    {
+      "name": "full",
+      "passed": true,
+      "commands": [
+        "SIMULATED full gate"
+      ],
+      "detail": "SIMULATION only; no application tests executed"
+    },
+    {
+      "name": "repro-fails",
+      "passed": true,
+      "commands": [
+        "SIMULATED targeted test"
+      ],
+      "detail": "SIMULATION assertion outcome"
+    },
+    {
+      "name": "repro-passes",
+      "passed": true,
+      "commands": [
+        "SIMULATED targeted test"
+      ],
+      "detail": "SIMULATION assertion outcome"
+    },
+    {
+      "name": "full",
+      "passed": true,
+      "commands": [
+        "SIMULATED full gate"
+      ],
+      "detail": "SIMULATION only; no application tests executed"
+    }
+  ],
+  "review_notes": [
+    "Round 1: approve",
+    "SIMULATION: approved"
+  ]
+}

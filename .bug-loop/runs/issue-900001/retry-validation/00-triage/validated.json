@@ -1,0 +1,7 @@
+{
+  "verdict": "actionable",
+  "summary": "SIMULATION: addition subtracts the second operand",
+  "suspected_areas": [
+    "frontend/src/add.ts"
+  ]
+}

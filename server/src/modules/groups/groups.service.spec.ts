@@ -58,7 +58,7 @@ describe('Groups domain', () => {
     $transaction: jest.Mock;
   };
   let contacts: { canInteract: jest.Mock; areFriends: jest.Mock };
-  let events: { emit: jest.Mock };
+  let events: { emit: jest.Mock; emitAsync: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
@@ -87,7 +87,7 @@ describe('Groups domain', () => {
       canInteract: jest.fn().mockResolvedValue(true),
       areFriends: jest.fn().mockResolvedValue(true),
     };
-    events = { emit: jest.fn() };
+    events = { emit: jest.fn(), emitAsync: jest.fn().mockResolvedValue([]) };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -134,19 +134,22 @@ describe('Groups domain', () => {
         ],
       });
       const createOrder = prisma.member.createMany.mock.invocationCallOrder[0];
-      const emitOrder = events.emit.mock.invocationCallOrder[0];
+      const emitOrder = events.emitAsync.mock.invocationCallOrder[0];
       expect(emitOrder).toBeGreaterThan(createOrder);
-      expect(events.emit).toHaveBeenCalledWith(AppEvent.ConversationCreated, {
+      expect(events.emitAsync).toHaveBeenCalledWith(AppEvent.ConversationCreated, {
         conversationId: 'g1',
+        participantIds: ['u1', 'u2'],
         recipientIds: ['u2'],
       });
       expect(res).toMatchObject({ id: 'g1', role: 'admin', memberCount: 2 });
       expect(res.members).toHaveLength(2);
     });
 
-    it('does not emit conversation.created when there are no other members', async () => {
+    it('subscribes the creator even when there are no other members', async () => {
       await groups.create('u1', { name: 'Solo' });
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.emitAsync).toHaveBeenCalledWith(AppEvent.ConversationCreated, {
+        conversationId: 'g1', participantIds: ['u1'], recipientIds: [],
+      });
     });
   });
 
@@ -233,8 +236,9 @@ describe('Groups domain', () => {
       });
       expect(res.added).toHaveLength(1);
       expect(res.invited).toEqual([]);
-      expect(events.emit).toHaveBeenCalledWith(AppEvent.ConversationCreated, {
+      expect(events.emitAsync).toHaveBeenCalledWith(AppEvent.ConversationCreated, {
         conversationId: 'g1',
+        participantIds: ['u3'],
         recipientIds: ['u3'],
       });
       expect(events.emit).toHaveBeenCalledWith(

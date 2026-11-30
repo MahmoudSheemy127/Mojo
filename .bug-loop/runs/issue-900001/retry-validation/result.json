@@ -1,0 +1,69 @@
+{
+  "issue_number": 900001,
+  "base_sha": "0f7ad56210c0921293de29870aac77e602b16771",
+  "mode": "dry-run",
+  "status": "success",
+  "attempts": 2,
+  "reason": "Approved by independent review",
+  "summary": "SIMULATION fixer-only reasoning: use addition",
+  "repro_test": [
+    "frontend/src/add.bug-loop.test.ts"
+  ],
+  "review_notes": [
+    "Round 1: reject",
+    "SIMULATION: clarify boundary handling",
+    "Round 2: approve",
+    "SIMULATION: approved"
+  ],
+  "gates": [
+    {
+      "name": "full",
+      "passed": true,
+      "commands": [
+        "SIMULATED full gate"
+      ],
+      "detail": "SIMULATION only; no application tests executed"
+    },
+    {
+      "name": "repro-fails",
+      "passed": true,
+      "commands": [
+        "SIMULATED targeted test"
+      ],
+      "detail": "SIMULATION assertion outcome"
+    },
+    {
+      "name": "repro-passes",
+      "passed": true,
+      "commands": [
+        "SIMULATED targeted test"
+      ],
+      "detail": "SIMULATION assertion outcome"
+    },
+    {
+      "name": "full",
+      "passed": true,
+      "commands": [
+        "SIMULATED full gate"
+      ],
+      "detail": "SIMULATION only; no application tests executed"
+    },
+    {
+      "name": "repro-passes",
+      "passed": true,
+      "commands": [
+        "SIMULATED targeted test"
+      ],
+      "detail": "SIMULATION assertion outcome"
+    },
+    {
+      "name": "full",
+      "passed": true,
+      "commands": [
+        "SIMULATED full gate"
+      ],
+      "detail": "SIMULATION only; no application tests executed"
+    }
+  ],
+  "patch_sha256": "2f35e9c44ce22bb5fcc8e23d9af4a119c4abccad0f45787ba40f4ad270f05426"
+}

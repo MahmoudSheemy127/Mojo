@@ -107,8 +107,9 @@ export class MembersService {
 
     const addedViews = added.map(toGroupMemberView);
     // The new members get the conversation in their list; existing members see member:added.
-    this.events.emit(AppEvent.ConversationCreated, {
+    await this.events.emitAsync(AppEvent.ConversationCreated, {
       conversationId: groupId,
+      participantIds: toAdd,
       recipientIds: toAdd,
     } satisfies ConversationCreatedPayload);
     for (const member of addedViews) {
