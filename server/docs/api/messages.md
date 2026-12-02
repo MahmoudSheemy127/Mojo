@@ -121,3 +121,7 @@ Errors: `413 FILE_TOO_LARGE`, `422 VALIDATION_ERROR` (disallowed type).
   `uploadAttachment`. Incoming `message:new` events append to the
   `['messages', conversationId]` cache; `message:deleted` patches the message;
   `message:status` updates per-message status.
+
+### Durable DM read receipts
+
+For direct messages, history and conversation previews derive `status` from the other participant's persisted read marker. A marker covers every message with a full ULID ID less than or equal to `lastReadMessageId`; the sender's own marker does not count. DM markers advance atomically and never move backward. Duplicate or older read requests succeed without emitting another receipt. On `message:status` with `status: read`, clients apply the marker cumulatively to outgoing DM messages. Group receipt behavior is unchanged. Send responses and new-message events initially report `sent`.

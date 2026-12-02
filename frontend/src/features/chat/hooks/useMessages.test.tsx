@@ -55,6 +55,33 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 describe('useMessages', () => {
+  it('renders a persisted read status from a fresh history fetch', async () => {
+    useAuthStore.setState({
+      currentUser: mockCurrentUser,
+      accessToken: 'tok',
+      isAuthenticated: true,
+    });
+    const message: ApiMessage = {
+      id: '01ARZ3NDEKTSV4RRFFQ69G5FA1',
+      conversationId: CONV_ID,
+      sequence: 1,
+      senderId: mockCurrentUser.id,
+      content: 'already seen',
+      attachments: [],
+      status: 'read',
+      createdAt: new Date().toISOString(),
+      deletedAt: null,
+    };
+    server.use(
+      http.get(`${API}/conversations/:conversationId/messages`, () =>
+        HttpResponse.json({ data: [message], nextCursor: null }),
+      ),
+    );
+    const { result } = renderHook(() => useMessages(CONV_ID, participants), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.messages[0]?.status).toBe('read');
+  });
+
   it('fetches messages and maps to view model', async () => {
     useAuthStore.setState({
       currentUser: mockCurrentUser,
@@ -210,7 +237,9 @@ describe('useMessages', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     // Load older page
-    act(() => { void result.current.fetchNextPage(); });
+    act(() => {
+      void result.current.fetchNextPage();
+    });
     await waitFor(() => expect(result.current.messages.length).toBe(2));
 
     // Should be oldest first

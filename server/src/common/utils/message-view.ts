@@ -12,7 +12,15 @@ import { ulidToSequence } from './ulid';
 export type MessageWithAttachments = Prisma.MessageGetPayload<{ include: { attachments: true } }>;
 
 /** Map a Message row to the contract Message shape (oldest→newest callers handle ordering). */
-export function toMessageView(message: MessageWithAttachments): MessageView {
+export interface DmReceiptContext {
+  participantIds: readonly string[];
+  reads: readonly { userId: string; lastReadMessageId: string | null }[];
+}
+
+export function toMessageView(
+  message: MessageWithAttachments,
+  receipts?: DmReceiptContext,
+): MessageView {
   return {
     id: message.id,
     conversationId: message.conversationId,
@@ -23,6 +31,7 @@ export function toMessageView(message: MessageWithAttachments): MessageView {
     attachments: message.attachments.map(
       (a): AttachmentView => ({
         id: a.id,
+
         url: a.url,
         fileName: a.fileName,
         mimeType: a.mimeType,
@@ -30,8 +39,15 @@ export function toMessageView(message: MessageWithAttachments): MessageView {
         kind: a.kind.toLowerCase() as 'image' | 'file',
       }),
     ),
-    // Persisted baseline status; per-recipient delivered/read tracking is the realtime layer.
-    status: 'sent',
+    status: receipts?.reads.some(
+      (read) =>
+        read.userId !== message.senderId &&
+        receipts.participantIds.includes(read.userId) &&
+        read.lastReadMessageId !== null &&
+        read.lastReadMessageId >= message.id,
+    )
+      ? 'read'
+      : 'sent',
     createdAt: message.createdAt.toISOString(),
     deletedAt: message.deletedAt ? message.deletedAt.toISOString() : null,
   };

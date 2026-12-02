@@ -46,14 +46,23 @@ describe('Realtime messages (socket.io)', () => {
   const signup = async (username: string): Promise<SignedUpUser> => {
     const res = await request(httpServer())
       .post('/api/auth/signup')
-      .send({ username, email: `${username}@example.com`, password: 'password123', acceptedTerms: true })
+      .send({
+        username,
+        email: `${username}@example.com`,
+        password: 'password123',
+        acceptedTerms: true,
+      })
       .expect(201);
     return { id: res.body.user.id, username, accessToken: res.body.accessToken };
   };
 
   const connect = (token: string): Promise<Socket> =>
     new Promise((resolve, reject) => {
-      const socket = io(baseUrl, { auth: { token }, transports: ['websocket'], reconnection: false });
+      const socket = io(baseUrl, {
+        auth: { token },
+        transports: ['websocket'],
+        reconnection: false,
+      });
       sockets.push(socket);
       socket.on('connect', () => resolve(socket));
       socket.on('connect_error', (err) => reject(err));
@@ -147,7 +156,10 @@ describe('Realtime messages (socket.io)', () => {
       .send({ content: 'delete me' })
       .expect(201);
 
-    const deleted = waitFor<{ conversationId: string; messageId: string }>(bobSocket, 'message:deleted');
+    const deleted = waitFor<{ conversationId: string; messageId: string }>(
+      bobSocket,
+      'message:deleted',
+    );
     await request(httpServer())
       .delete(`/api/messages/${sent.body.id}`)
       .set(auth(alice.accessToken))
@@ -156,4 +168,57 @@ describe('Realtime messages (socket.io)', () => {
     const event = await deleted;
     expect(event).toEqual({ conversationId, messageId: sent.body.id });
   });
+
+  it.each(['REST', 'socket'])(
+    'restores read receipts from fresh history after a %s read',
+    async (transport) => {
+      const sender = await connect(alice.accessToken);
+      const reader = await connect(bob.accessToken);
+      const ids: string[] = [];
+      for (const content of ['receipt one', 'receipt two', 'not read yet']) {
+        const sent = await request(httpServer())
+          .post(`/api/conversations/${conversationId}/messages`)
+          .set(auth(alice.accessToken))
+          .send({ content })
+          .expect(201);
+        ids.push(sent.body.id as string);
+      }
+      const observed = waitFor(sender, 'message:status').then(async () => {
+        const marker = await prisma.conversationRead.findUnique({
+          where: { userId_conversationId: { userId: bob.id, conversationId } },
+        });
+        expect(marker?.lastReadMessageId).toBe(ids[1]);
+      });
+      if (transport === 'REST') {
+        await request(httpServer())
+          .post(`/api/conversations/${conversationId}/read`)
+          .set(auth(bob.accessToken))
+          .send({ lastReadMessageId: ids[1] })
+          .expect(204);
+      } else {
+        reader.emit('message:read', { conversationId, lastReadMessageId: ids[1] });
+      }
+      await observed;
+      await Promise.all(
+        [ids[0], ids[1]].map((lastReadMessageId) =>
+          request(httpServer())
+            .post(`/api/conversations/${conversationId}/read`)
+            .set(auth(bob.accessToken))
+            .send({ lastReadMessageId })
+            .expect(204),
+        ),
+      );
+      const history = await request(httpServer())
+        .get(`/api/conversations/${conversationId}/messages`)
+        .set(auth(alice.accessToken))
+        .expect(200);
+      const messages = history.body.data as { id: string; status: string }[];
+      expect(ids.map((id) => messages.find((m) => m.id === id)?.status)).toEqual([
+        'read',
+        'read',
+        'sent',
+      ]);
+    },
+    30000,
+  );
 });
