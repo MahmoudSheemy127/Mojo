@@ -46,7 +46,12 @@ type UserPublicRow = Prisma.UserGetPayload<{ select: typeof userPublicSelect }>;
 const conversationInclude = {
   lastMessage: { include: { attachments: true } },
   userChats: { include: { user: { select: userPublicSelect } } },
-  group: { include: { _count: { select: { members: true } }, members: { include: { user: { select: userPublicSelect } } } } },
+  group: {
+    include: {
+      _count: { select: { members: true } },
+      members: { include: { user: { select: userPublicSelect } } },
+    },
+  },
   reads: true,
 } satisfies Prisma.ConversationInclude;
 
@@ -99,7 +104,10 @@ export class ConversationsService {
     const last = page[page.length - 1];
     const nextCursor =
       hasMore && last
-        ? encodeCursor<ListCursor>({ lastActivityAt: last.lastActivityAt.toISOString(), id: last.id })
+        ? encodeCursor<ListCursor>({
+            lastActivityAt: last.lastActivityAt.toISOString(),
+            id: last.id,
+          })
         : null;
 
     return { data, nextCursor };
@@ -228,11 +236,30 @@ export class ConversationsService {
       });
     }
 
-    await this.prisma.conversationRead.upsert({
-      where: { userId_conversationId: { userId: callerId, conversationId } },
-      create: { userId: callerId, conversationId, lastReadMessageId, lastReadAt: new Date() },
-      update: { lastReadMessageId, lastReadAt: new Date() },
-    });
+    if (row.type === ConversationType.DM) {
+      const advanced = await this.prisma.$transaction(async (tx) => {
+        // Insert an empty marker safely even when REST and socket requests race.
+        await tx.conversationRead.createMany({
+          data: [{ userId: callerId, conversationId }],
+          skipDuplicates: true,
+        });
+        return tx.conversationRead.updateMany({
+          where: {
+            userId: callerId,
+            conversationId,
+            OR: [{ lastReadMessageId: null }, { lastReadMessageId: { lt: lastReadMessageId } }],
+          },
+          data: { lastReadMessageId, lastReadAt: new Date() },
+        });
+      });
+      if (advanced.count === 0) return;
+    } else {
+      await this.prisma.conversationRead.upsert({
+        where: { userId_conversationId: { userId: callerId, conversationId } },
+        create: { userId: callerId, conversationId, lastReadMessageId, lastReadAt: new Date() },
+        update: { lastReadMessageId, lastReadAt: new Date() },
+      });
+    }
 
     // Marker committed; notify senders over the socket.
     this.events.emit(AppEvent.MessageRead, {
@@ -324,7 +351,14 @@ export class ConversationsService {
     const unreadCount = await this.unreadCount(callerId, row.id, read?.lastReadMessageId ?? null);
     const base = {
       id: row.id,
-      lastMessage: row.lastMessage ? toMessageView(row.lastMessage) : null,
+      lastMessage: row.lastMessage
+        ? toMessageView(
+            row.lastMessage,
+            row.type === ConversationType.DM
+              ? { participantIds: row.userChats.map((u) => u.userId), reads: row.reads }
+              : undefined,
+          )
+        : null,
       lastActivityAt: row.lastActivityAt.toISOString(),
       unreadCount,
     };

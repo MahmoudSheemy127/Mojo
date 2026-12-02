@@ -8,14 +8,11 @@ import { decodeCursor, encodeCursor } from '../../common/utils/cursor';
 import { newUlid } from '../../common/utils/ulid';
 import { toMessageView } from '../../common/utils/message-view';
 import { MessageView, Paginated } from '../../common/types/conversation-view';
-import {
-  AppEvent,
-  MessageCreatedPayload,
-  MessageDeletedPayload,
-} from '../../events/app-events';
+import { AppEvent, MessageCreatedPayload, MessageDeletedPayload } from '../../events/app-events';
 
 /** Just enough of a conversation to authorize the caller (DM via UserChat, group via Member). */
 const participantsInclude = {
+  reads: { select: { userId: true, lastReadMessageId: true } },
   userChats: { select: { userId: true } },
   group: { select: { members: { select: { userId: true } } } },
 } satisfies Prisma.ConversationInclude;
@@ -66,7 +63,11 @@ export class MessagesService {
     limit: number,
     cursor: string | undefined,
   ): Promise<Paginated<MessageView>> {
-    await this.assertParticipant(callerId, conversationId);
+    const conversation = await this.assertParticipant(callerId, conversationId);
+    const receipts =
+      conversation.type === ConversationType.DM
+        ? { participantIds: conversation.userChats.map((u) => u.userId), reads: conversation.reads }
+        : undefined;
 
     const after = decodeCursor<HistoryCursor>(cursor);
     const rows = await this.prisma.message.findMany({
@@ -79,14 +80,13 @@ export class MessagesService {
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
     const oldest = page[page.length - 1];
-    const nextCursor =
-      hasMore && oldest ? encodeCursor<HistoryCursor>({ id: oldest.id }) : null;
+    const nextCursor = hasMore && oldest ? encodeCursor<HistoryCursor>({ id: oldest.id }) : null;
 
     // Stored desc (newest→oldest); the contract returns each page oldest→newest.
     const data = page
       .slice()
       .reverse()
-      .map((m) => toMessageView(m));
+      .map((m) => toMessageView(m, receipts));
 
     return { data, nextCursor };
   }
