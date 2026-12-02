@@ -64,12 +64,11 @@ export class GroupsService {
     });
 
     // Committed; the other members get the conversation in their list via `conversation:new`.
-    if (memberIds.length > 0) {
-      this.events.emit(AppEvent.ConversationCreated, {
-        conversationId: group.id,
-        recipientIds: memberIds,
-      } satisfies ConversationCreatedPayload);
-    }
+    await this.events.emitAsync(AppEvent.ConversationCreated, {
+      conversationId: group.id,
+      participantIds: [callerId, ...memberIds],
+      recipientIds: memberIds,
+    } satisfies ConversationCreatedPayload);
 
     return toGroupView(callerId, group, true);
   }

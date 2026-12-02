@@ -78,6 +78,9 @@ export interface NotificationCreatedPayload {
  */
 export interface ConversationCreatedPayload {
   conversationId: string;
+  /** All members, including the creator, whose connected sockets must join the room. */
+  participantIds: string[];
+  /** Users needing conversation:new; the creator already receives the HTTP response. */
   recipientIds: string[];
 }
 

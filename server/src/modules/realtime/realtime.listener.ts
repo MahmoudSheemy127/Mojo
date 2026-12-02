@@ -51,8 +51,10 @@ export class RealtimeListener {
      * (DMs carry the *other* user), so we resolve each recipient's own view from the
      * already-committed row and push it to their `user:<id>` room.
      */
-    @OnEvent(AppEvent.ConversationCreated)
+    @OnEvent(AppEvent.ConversationCreated, { suppressErrors: false })
     async handleConversationCreated(payload: ConversationCreatedPayload) {
+        // Finish room membership before notifying either client that the chat is ready.
+        await this.gateway.joinConversation(payload.conversationId, payload.participantIds);
         for (const recipientId of payload.recipientIds) {
             try {
                 const conversation = await this.conversations.getOne(recipientId, payload.conversationId);

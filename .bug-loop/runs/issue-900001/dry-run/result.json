@@ -1,0 +1,51 @@
+{
+  "issue_number": 900001,
+  "base_sha": "8b17a337e46ac85b009ace349b4a8a9c9e17e617",
+  "mode": "dry-run",
+  "status": "success",
+  "attempts": 1,
+  "reason": "Approved by independent review",
+  "summary": "SIMULATION fixer-only reasoning: use addition",
+  "repro_test": [
+    "frontend/src/add.bug-loop.test.ts"
+  ],
+  "review_notes": [
+    "Round 1: approve",
+    "SIMULATION: approved"
+  ],
+  "gates": [
+    {
+      "name": "full",
+      "passed": true,
+      "commands": [
+        "SIMULATED full gate"
+      ],
+      "detail": "SIMULATION only; no application tests executed"
+    },
+    {
+      "name": "repro-fails",
+      "passed": true,
+      "commands": [
+        "SIMULATED targeted test"
+      ],
+      "detail": "SIMULATION assertion outcome"
+    },
+    {
+      "name": "repro-passes",
+      "passed": true,
+      "commands": [
+        "SIMULATED targeted test"
+      ],
+      "detail": "SIMULATION assertion outcome"
+    },
+    {
+      "name": "full",
+      "passed": true,
+      "commands": [
+        "SIMULATED full gate"
+      ],
+      "detail": "SIMULATION only; no application tests executed"
+    }
+  ],
+  "patch_sha256": "2f35e9c44ce22bb5fcc8e23d9af4a119c4abccad0f45787ba40f4ad270f05426"
+}

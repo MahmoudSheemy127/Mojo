@@ -99,8 +99,9 @@ export class InvitesService {
     const group = await this.loadGroup(groupId);
 
     // Committed; the joiner's other devices get conversation:new, existing members member:added.
-    this.events.emit(AppEvent.ConversationCreated, {
+    await this.events.emitAsync(AppEvent.ConversationCreated, {
       conversationId: groupId,
+      participantIds: [callerId],
       recipientIds: [callerId],
     } satisfies ConversationCreatedPayload);
     this.events.emit(AppEvent.MemberAdded, {

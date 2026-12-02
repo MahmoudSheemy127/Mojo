@@ -1,0 +1,8 @@
+{
+  "verdict": "reproduced",
+  "summary": "SIMULATION: added addition regression",
+  "test_files": [
+    "frontend/src/add.bug-loop.test.ts"
+  ],
+  "failure_reason": "Expected 5, got -1"
+}

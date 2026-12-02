@@ -77,7 +77,7 @@ describe('ConversationsService', () => {
     $transaction: jest.Mock;
   };
   let contacts: { canInteract: jest.Mock };
-  let events: { emit: jest.Mock };
+  let events: { emit: jest.Mock; emitAsync: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
@@ -94,7 +94,7 @@ describe('ConversationsService', () => {
       $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(prisma)),
     };
     contacts = { canInteract: jest.fn().mockResolvedValue(true) };
-    events = { emit: jest.fn() };
+    events = { emit: jest.fn(), emitAsync: jest.fn().mockResolvedValue([]) };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -268,6 +268,7 @@ describe('ConversationsService', () => {
       expect(res.conversation).toMatchObject({ id: 'c1', type: 'dm', otherUser: { id: 'u2' } });
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(events.emit).not.toHaveBeenCalled();
+      expect(events.emitAsync).not.toHaveBeenCalled();
     });
 
     it('creates the DM (201), persists both UserChats, then emits conversation.created', async () => {
@@ -289,12 +290,28 @@ describe('ConversationsService', () => {
       });
       // persist-then-broadcast: emit happens after the create resolves.
       const createOrder = prisma.userChat.createMany.mock.invocationCallOrder[0];
-      const emitOrder = events.emit.mock.invocationCallOrder[0];
+      const emitOrder = events.emitAsync.mock.invocationCallOrder[0];
       expect(emitOrder).toBeGreaterThan(createOrder);
-      expect(events.emit).toHaveBeenCalledWith(AppEvent.ConversationCreated, {
+      expect(events.emitAsync).toHaveBeenCalledWith(AppEvent.ConversationCreated, {
         conversationId: 'c1',
+        participantIds: ['u1', 'u2'],
         recipientIds: ['u2'],
       });
+    });
+
+    it('waits for conversation subscriptions before returning the new DM', async () => {
+      prisma.conversation.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(dmRow());
+      let finish!: () => void;
+      events.emitAsync.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+      const returned = jest.fn();
+      const opening = service.openDm('u1', 'u2').then(returned);
+      // Let the DB work finish and the event listener start.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(events.emitAsync).toHaveBeenCalled();
+      expect(returned).not.toHaveBeenCalled();
+      finish();
+      await opening;
+      expect(returned).toHaveBeenCalledWith(expect.objectContaining({ created: true }));
     });
   });
 
