@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/authStore';
 import { useSocketStore } from '@/store/socketStore';
+import { meKey } from '@/features/settings/hooks/useMe';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import type { ClientToServerEvents, ServerToClientEvents } from '@/types/socket';
@@ -40,12 +41,12 @@ export function useSocket() {
       return;
     }
 
-    socket.connect();
-
     const onConnect = () => {
       const isReconnect = hasConnectedRef.current;
       hasConnectedRef.current = true;
       setStatus('connected');
+      // Recover own presence even when no transition event is emitted.
+      void queryClient.invalidateQueries({ queryKey: meKey });
 
       if (isReconnect) {
         // Reconnect: invalidate messages + notification count so the cache
@@ -63,6 +64,7 @@ export function useSocket() {
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onError);
+    socket.connect();
 
     return () => {
       socket.off('connect', onConnect);
