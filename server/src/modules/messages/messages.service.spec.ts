@@ -11,6 +11,7 @@ const dmConvo = (over: Record<string, unknown> = {}) => ({
   type: 'DM',
   userChats: [{ userId: 'u1' }, { userId: 'u2' }],
   group: null,
+  reads: [],
   ...over,
 });
 
@@ -87,6 +88,25 @@ describe('MessagesService', () => {
   });
 
   describe('list', () => {
+    it('hydrates cumulative DM receipts from the other participant marker', async () => {
+      const ids = [
+        '01ARZ3NDEKTSV4RRFFQ69G5FA0',
+        '01ARZ3NDEKTSV4RRFFQ69G5FA1',
+        '01ARZ3NDEKTSV4RRFFQ69G5FA2',
+      ];
+      prisma.conversation.findUnique.mockResolvedValue(
+        dmConvo({
+          reads: [
+            { userId: 'u1', lastReadMessageId: ids[2] },
+            { userId: 'u2', lastReadMessageId: ids[1] },
+          ],
+        }),
+      );
+      prisma.message.findMany.mockResolvedValue([...ids].reverse().map((id) => messageRow(id)));
+      const result = await service.list('u1', 'c1', 30, undefined);
+      expect(result.data.map((m) => m.status)).toEqual(['read', 'read', 'sent']);
+    });
+
     it('throws 404 when the conversation does not exist or the caller is not a participant', async () => {
       prisma.conversation.findUnique.mockResolvedValue(null);
       await expect(service.list('u1', 'c1', 30, undefined)).rejects.toMatchObject({

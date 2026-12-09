@@ -80,6 +80,39 @@ describe('useMessageLiveUpdates', () => {
     });
   });
 
+  it('applies cumulative DM receipts across pages without changing incoming or newer messages', () => {
+    const ids = [
+      '01ARZ3NDEKTSV4RRFFQ69G5FA0',
+      '01ARZ3NDEKTSV4RRFFQ69G5FA1',
+      '01ARZ3NDEKTSV4RRFFQ69G5FA2',
+    ];
+    qc.setQueryData(['conversations', CONV_ID], { id: CONV_ID, type: 'dm' });
+    const own = (id: string) => makeMessage({ id, senderId: mockUser.id });
+    qc.setQueryData<MessagesData>(messagesKey(CONV_ID), {
+      pages: [
+        { data: [own(ids[1]!), own(ids[2]!), makeMessage()], nextCursor: 'older' },
+        { data: [own(ids[0]!)], nextCursor: null },
+      ],
+      pageParams: [undefined, 'older'],
+    });
+    renderHook(() => useMessageLiveUpdates(), { wrapper: makeWrapper(qc) });
+    const receipt = {
+      conversationId: CONV_ID,
+      messageId: ids[1],
+      status: 'read',
+      userId: OTHER_ID,
+    };
+    act(() => fire('message:status', { ...receipt, userId: mockUser.id }));
+    expect(qc.getQueryData<MessagesData>(messagesKey(CONV_ID))?.pages[0]?.data[0]?.status).toBe(
+      'sent',
+    );
+    act(() => fire('message:status', receipt));
+    act(() => fire('message:status', { ...receipt, status: 'delivered' }));
+    const data = qc.getQueryData<MessagesData>(messagesKey(CONV_ID));
+    expect(data?.pages[0]?.data.map((m) => m.status)).toEqual(['read', 'sent', 'sent']);
+    expect(data?.pages[1]?.data[0]?.status).toBe('read');
+  });
+
   it('appends message:new to the correct conversation cache', () => {
     const existing = makeMessage({ id: 'msg-1', sequence: 1 });
     qc.setQueryData<MessagesData>(messagesKey(CONV_ID), makeData([existing]));
@@ -125,9 +158,7 @@ describe('useMessageLiveUpdates', () => {
 
     renderHook(() => useMessageLiveUpdates(), { wrapper: makeWrapper(qc) });
 
-    act(() =>
-      fire('message:deleted', { conversationId: CONV_ID, messageId: 'msg-1' }),
-    );
+    act(() => fire('message:deleted', { conversationId: CONV_ID, messageId: 'msg-1' }));
 
     const data = qc.getQueryData<MessagesData>(messagesKey(CONV_ID));
     const msg = data?.pages[0]?.data[0];

@@ -73,7 +73,7 @@ describe('ConversationsService', () => {
     user: { findUnique: jest.Mock };
     relation: { findFirst: jest.Mock };
     message: { count: jest.Mock; findFirst: jest.Mock };
-    conversationRead: { upsert: jest.Mock };
+    conversationRead: { upsert: jest.Mock; createMany: jest.Mock; updateMany: jest.Mock };
     $transaction: jest.Mock;
   };
   let contacts: { canInteract: jest.Mock };
@@ -89,8 +89,15 @@ describe('ConversationsService', () => {
       userChat: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
       user: { findUnique: jest.fn().mockResolvedValue({ id: 'u2' }) },
       relation: { findFirst: jest.fn().mockResolvedValue({ id: 'fr' }) },
-      message: { count: jest.fn().mockResolvedValue(0), findFirst: jest.fn().mockResolvedValue(null) },
-      conversationRead: { upsert: jest.fn().mockResolvedValue({ id: 'read-1' }) },
+      message: {
+        count: jest.fn().mockResolvedValue(0),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      conversationRead: {
+        upsert: jest.fn().mockResolvedValue({ id: 'read-1' }),
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(prisma)),
     };
     contacts = { canInteract: jest.fn().mockResolvedValue(true) };
@@ -165,10 +172,7 @@ describe('ConversationsService', () => {
     });
 
     it('returns a nextCursor when more rows than the limit exist', async () => {
-      prisma.conversation.findMany.mockResolvedValue([
-        dmRow({ id: 'c1' }),
-        dmRow({ id: 'c2' }),
-      ]);
+      prisma.conversation.findMany.mockResolvedValue([dmRow({ id: 'c1' }), dmRow({ id: 'c2' })]);
 
       const res = await service.list('u1', 1, undefined);
 
@@ -218,7 +222,14 @@ describe('ConversationsService', () => {
     });
 
     it('throws 404 (not 403) when the caller is not a participant — no existence leak', async () => {
-      prisma.conversation.findUnique.mockResolvedValue(dmRow({ userChats: [{ userId: 'x', user: userRow('x') }, { userId: 'y', user: userRow('y') }] }));
+      prisma.conversation.findUnique.mockResolvedValue(
+        dmRow({
+          userChats: [
+            { userId: 'x', user: userRow('x') },
+            { userId: 'y', user: userRow('y') },
+          ],
+        }),
+      );
       await expect(service.getOne('u1', 'c1')).rejects.toMatchObject({
         response: { code: 'NOT_FOUND' },
       });
@@ -302,7 +313,11 @@ describe('ConversationsService', () => {
     it('waits for conversation subscriptions before returning the new DM', async () => {
       prisma.conversation.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(dmRow());
       let finish!: () => void;
-      events.emitAsync.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+      events.emitAsync.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      );
       const returned = jest.fn();
       const opening = service.openDm('u1', 'u2').then(returned);
       // Let the DB work finish and the event listener start.
@@ -316,9 +331,49 @@ describe('ConversationsService', () => {
   });
 
   describe('markRead', () => {
+    it('hydrates the last-message preview using the recipient marker', async () => {
+      const id = '01ARZ3NDEKTSV4RRFFQ69G5FA1';
+      prisma.conversation.findUnique.mockResolvedValue(
+        dmRow({
+          lastMessage: {
+            id,
+            conversationId: 'c1',
+            senderId: 'u1',
+            content: 'hi',
+            attachments: [],
+            createdAt: new Date(),
+            deletedAt: null,
+          },
+          reads: [{ userId: 'u2', lastReadMessageId: id }],
+        }),
+      );
+      expect((await service.getOne('u1', 'c1')).lastMessage?.status).toBe('read');
+    });
+
+    it('does not emit for duplicate or older DM markers', async () => {
+      prisma.conversation.findUnique.mockResolvedValue(dmRow());
+      prisma.message.findFirst.mockResolvedValue({ id: 'm1' });
+      prisma.conversationRead.updateMany.mockResolvedValue({ count: 0 });
+      await service.markRead('u1', 'c1', 'm1');
+      expect(events.emit).not.toHaveBeenCalled();
+    });
+
+    it('does not emit when persistence fails', async () => {
+      prisma.conversation.findUnique.mockResolvedValue(dmRow());
+      prisma.message.findFirst.mockResolvedValue({ id: 'm1' });
+      prisma.conversationRead.updateMany.mockRejectedValue(new Error('DB unavailable'));
+      await expect(service.markRead('u1', 'c1', 'm1')).rejects.toThrow('DB unavailable');
+      expect(events.emit).not.toHaveBeenCalled();
+    });
+
     it('throws 404 when the caller is not a participant', async () => {
       prisma.conversation.findUnique.mockResolvedValue(
-        dmRow({ userChats: [{ userId: 'x', user: userRow('x') }, { userId: 'y', user: userRow('y') }] }),
+        dmRow({
+          userChats: [
+            { userId: 'x', user: userRow('x') },
+            { userId: 'y', user: userRow('y') },
+          ],
+        }),
       );
       await expect(service.markRead('u1', 'c1', 'm1')).rejects.toMatchObject({
         response: { code: 'NOT_FOUND' },
@@ -340,12 +395,15 @@ describe('ConversationsService', () => {
 
       await service.markRead('u1', 'c1', 'm1');
 
-      expect(prisma.conversationRead.upsert).toHaveBeenCalledWith({
-        where: { userId_conversationId: { userId: 'u1', conversationId: 'c1' } },
-        create: { userId: 'u1', conversationId: 'c1', lastReadMessageId: 'm1', lastReadAt: expect.any(Date) },
-        update: { lastReadMessageId: 'm1', lastReadAt: expect.any(Date) },
+      expect(prisma.conversationRead.updateMany).toHaveBeenCalledWith({
+        where: {
+          userId: 'u1',
+          conversationId: 'c1',
+          OR: [{ lastReadMessageId: null }, { lastReadMessageId: { lt: 'm1' } }],
+        },
+        data: { lastReadMessageId: 'm1', lastReadAt: expect.any(Date) },
       });
-      const upsertOrder = prisma.conversationRead.upsert.mock.invocationCallOrder[0];
+      const upsertOrder = prisma.conversationRead.updateMany.mock.invocationCallOrder[0];
       const emitOrder = events.emit.mock.invocationCallOrder[0];
       expect(emitOrder).toBeGreaterThan(upsertOrder);
       expect(events.emit).toHaveBeenCalledWith(AppEvent.MessageRead, {
