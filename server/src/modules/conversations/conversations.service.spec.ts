@@ -72,7 +72,7 @@ describe('ConversationsService', () => {
     userChat: { createMany: jest.Mock };
     user: { findUnique: jest.Mock };
     relation: { findFirst: jest.Mock };
-    message: { count: jest.Mock; findFirst: jest.Mock };
+    message: { count: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock };
     conversationRead: { upsert: jest.Mock; createMany: jest.Mock; updateMany: jest.Mock };
     $transaction: jest.Mock;
   };
@@ -90,6 +90,7 @@ describe('ConversationsService', () => {
       user: { findUnique: jest.fn().mockResolvedValue({ id: 'u2' }) },
       relation: { findFirst: jest.fn().mockResolvedValue({ id: 'fr' }) },
       message: {
+        findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
         findFirst: jest.fn().mockResolvedValue(null),
       },
@@ -331,6 +332,83 @@ describe('ConversationsService', () => {
   });
 
   describe('markRead', () => {
+    it('hydrates group previews only after all recipients read', async () => {
+      const id = '01ARZ3NDEKTSV4RRFFQ69G5FA1';
+      const reads = [{ userId: 'u2', lastReadMessageId: id }];
+      prisma.conversation.findUnique.mockResolvedValue(
+        groupRow({
+          lastMessage: {
+            id,
+            senderId: 'u1',
+            conversationId: 'g-conv',
+            content: 'hello',
+            attachments: [],
+            createdAt: new Date(),
+            deletedAt: null,
+          },
+          reads,
+        }),
+      );
+      expect((await service.getOne('u1', 'g-conv')).lastMessage?.status).toBe('sent');
+      reads.push({ userId: '3c0377c4-6066-4a72-aef7-ae3129380cd6', lastReadMessageId: id });
+      expect((await service.getOne('u1', 'g-conv')).lastMessage?.status).toBe('read');
+    });
+
+    it('does not emit group receipts when marker persistence fails', async () => {
+      prisma.conversation.findUnique.mockResolvedValue(groupRow());
+      prisma.message.findFirst.mockResolvedValue({ id: 'm1' });
+      prisma.conversationRead.updateMany.mockRejectedValue(new Error('DB unavailable'));
+      await expect(service.markRead('u2', 'g-conv', 'm1')).rejects.toThrow('DB unavailable');
+      expect(events.emit).not.toHaveBeenCalled();
+    });
+
+    it('does not broadcast a group receipt when another recipient has no marker', async () => {
+      prisma.conversation.findUnique.mockResolvedValue(
+        groupRow({
+          reads: [{ userId: 'u2', lastReadMessageId: 'm1' }],
+        }),
+      );
+      prisma.message.findFirst.mockResolvedValue({ id: 'm1' });
+      prisma.message.findMany.mockResolvedValue([{ id: 'm1', senderId: 'u1' }]);
+      await service.markRead('u2', 'g-conv', 'm1');
+      expect(events.emit).not.toHaveBeenCalled();
+    });
+
+    it('broadcasts each fully read group message, including earlier messages by different senders', async () => {
+      const third = '3c0377c4-6066-4a72-aef7-ae3129380cd6';
+      prisma.conversation.findUnique.mockResolvedValueOnce(groupRow()).mockResolvedValue(
+        groupRow({
+          reads: [
+            { userId: 'u1', lastReadMessageId: 'm1' },
+            { userId: third, lastReadMessageId: 'm2' },
+            { userId: 'u2', lastReadMessageId: 'm3' },
+          ],
+        }),
+      );
+      prisma.message.findFirst.mockResolvedValue({ id: 'm3' });
+      prisma.message.findMany.mockResolvedValue([
+        { id: 'm1', senderId: third },
+        { id: 'm2', senderId: 'u1' },
+        { id: 'm3', senderId: 'u1' },
+      ]);
+      await service.markRead('u2', 'g-conv', 'm3');
+      expect(events.emit.mock.calls).toEqual(
+        ['m1', 'm2'].map((lastReadMessageId) => [
+          AppEvent.MessageRead,
+          { conversationId: 'g-conv', lastReadMessageId, userId: 'u2' },
+        ]),
+      );
+    });
+
+    it('does not regress or rebroadcast duplicate group markers', async () => {
+      prisma.conversation.findUnique.mockResolvedValue(groupRow());
+      prisma.message.findFirst.mockResolvedValue({ id: 'm1' });
+      prisma.conversationRead.updateMany.mockResolvedValue({ count: 0 });
+      await service.markRead('u2', 'g-conv', 'm1');
+      expect(prisma.conversationRead.upsert).not.toHaveBeenCalled();
+      expect(events.emit).not.toHaveBeenCalled();
+    });
+
     it('hydrates the last-message preview using the recipient marker', async () => {
       const id = '01ARZ3NDEKTSV4RRFFQ69G5FA1';
       prisma.conversation.findUnique.mockResolvedValue(

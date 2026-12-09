@@ -12,14 +12,33 @@ import { ulidToSequence } from './ulid';
 export type MessageWithAttachments = Prisma.MessageGetPayload<{ include: { attachments: true } }>;
 
 /** Map a Message row to the contract Message shape (oldest→newest callers handle ordering). */
-export interface DmReceiptContext {
+export interface ReceiptContext {
   participantIds: readonly string[];
   reads: readonly { userId: string; lastReadMessageId: string | null }[];
 }
 
+/** A sender's own marker is irrelevant; every current recipient must have read. */
+export function isMessageRead(
+  message: { id: string; senderId: string },
+  receipts: ReceiptContext,
+): boolean {
+  const recipients = receipts.participantIds.filter((id) => id !== message.senderId);
+  return (
+    recipients.length > 0 &&
+    recipients.every((userId) =>
+      receipts.reads.some(
+        (read) =>
+          read.userId === userId &&
+          read.lastReadMessageId !== null &&
+          read.lastReadMessageId >= message.id,
+      ),
+    )
+  );
+}
+
 export function toMessageView(
   message: MessageWithAttachments,
-  receipts?: DmReceiptContext,
+  receipts?: ReceiptContext,
 ): MessageView {
   return {
     id: message.id,
@@ -39,15 +58,7 @@ export function toMessageView(
         kind: a.kind.toLowerCase() as 'image' | 'file',
       }),
     ),
-    status: receipts?.reads.some(
-      (read) =>
-        read.userId !== message.senderId &&
-        receipts.participantIds.includes(read.userId) &&
-        read.lastReadMessageId !== null &&
-        read.lastReadMessageId >= message.id,
-    )
-      ? 'read'
-      : 'sent',
+    status: receipts && isMessageRead(message, receipts) ? 'read' : 'sent',
     createdAt: message.createdAt.toISOString(),
     deletedAt: message.deletedAt ? message.deletedAt.toISOString() : null,
   };
