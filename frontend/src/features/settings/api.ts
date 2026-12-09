@@ -9,8 +9,8 @@ import type {
 } from '@/types/api';
 
 /** GET /users/me — the authenticated user's full profile. */
-export async function getMe(): Promise<SelfUser> {
-  const { data } = await api.get<SelfUser>('/users/me');
+export async function getMe(signal?: AbortSignal): Promise<SelfUser> {
+  const { data } = await api.get<SelfUser>('/users/me', signal ? { signal } : {});
   return data;
 }
 

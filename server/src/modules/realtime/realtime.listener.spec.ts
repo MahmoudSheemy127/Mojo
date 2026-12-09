@@ -5,7 +5,6 @@ import { JwtService } from '@nestjs/jwt';
 import { ConversationsService } from '@modules/conversations/conversations.service';
 import { GroupsService } from '@modules/groups/groups.service';
 import { PresenceService } from '@modules/presence/presence.service';
-import { PrismaService } from '@prisma-module/prisma.service';
 import { MessageCreatedPayload } from '@events/app-events';
 import { RealtimeGateway } from './realtime.gateway';
 import { RealtimeListener } from './realtime.listener';
@@ -47,7 +46,7 @@ describe('New conversation room subscriptions', () => {
     const address = server.httpServer.address() as AddressInfo;
     url = `http://127.0.0.1:${address.port}`;
     listener = new RealtimeListener(gateway, conversations as unknown as ConversationsService,
-      {} as GroupsService, {} as PrismaService);
+      {} as GroupsService);
   });
 
   afterEach(async () => {
@@ -64,6 +63,12 @@ describe('New conversation room subscriptions', () => {
     await ready;
     return socket;
   };
+
+  it('broadcasts an already committed presence event without another database write', () => {
+    const emit = jest.spyOn(server, 'emit');
+    listener.handlePresenceChanged({ userId: 'alice', status: 'online' });
+    expect(emit).toHaveBeenCalledWith('presence:changed', { userId: 'alice', status: 'online' });
+  });
 
   it('delivers immediately in both directions and to other tabs without reconnecting', async () => {
     const alice = await connect('alice');

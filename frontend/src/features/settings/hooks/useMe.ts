@@ -1,4 +1,5 @@
 // src/features/settings/hooks/useMe.ts
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/authStore';
 import type { SelfUser } from '@/types/api';
@@ -13,9 +14,19 @@ export const meKey = ['me'] as const;
  */
 export function useMe() {
   const currentUser = useAuthStore((s) => s.currentUser);
-  return useQuery<SelfUser>({
+  const query = useQuery<SelfUser>({
     queryKey: meKey,
-    queryFn: getMe,
+    queryFn: ({ signal }) => getMe(signal),
     ...(currentUser ? { initialData: currentUser } : {}),
   });
+
+  useEffect(() => {
+    const user = query.data;
+    const auth = useAuthStore.getState();
+    if (user && auth.currentUser?.id === user.id && auth.currentUser.presence !== user.presence) {
+      auth.patchUser({ presence: user.presence });
+    }
+  }, [query.data]);
+
+  return query;
 }
