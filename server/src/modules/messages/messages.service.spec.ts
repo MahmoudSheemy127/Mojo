@@ -88,6 +88,22 @@ describe('MessagesService', () => {
   });
 
   describe('list', () => {
+    it('hydrates group history only through the slowest recipient marker', async () => {
+      const ids = ['01ARZ3NDEKTSV4RRFFQ69G5FA0', '01ARZ3NDEKTSV4RRFFQ69G5FA1'];
+      prisma.conversation.findUnique.mockResolvedValue(
+        groupConvo({
+          group: { members: ['u1', 'u2', 'u3'].map((userId) => ({ userId })) },
+          reads: [
+            { userId: 'u2', lastReadMessageId: ids[1] },
+            { userId: 'u3', lastReadMessageId: ids[0] },
+          ],
+        }),
+      );
+      prisma.message.findMany.mockResolvedValue([...ids].reverse().map((id) => messageRow(id)));
+      const result = await service.list('u1', 'g1', 30, undefined);
+      expect(result.data.map((m) => m.status)).toEqual(['read', 'sent']);
+    });
+
     it('hydrates cumulative DM receipts from the other participant marker', async () => {
       const ids = [
         '01ARZ3NDEKTSV4RRFFQ69G5FA0',

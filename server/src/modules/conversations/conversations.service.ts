@@ -10,7 +10,7 @@ import { ConversationType, Prisma, RelationType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ContactsService } from '../contacts/contacts.service';
 import { decodeCursor, encodeCursor } from '../../common/utils/cursor';
-import { toMessageView } from '../../common/utils/message-view';
+import { isMessageRead, toMessageView } from '../../common/utils/message-view';
 import { canonicalDmKey } from '../../common/utils/dm-key';
 import {
   AppEvent,
@@ -236,29 +236,54 @@ export class ConversationsService {
       });
     }
 
-    if (row.type === ConversationType.DM) {
-      const advanced = await this.prisma.$transaction(async (tx) => {
-        // Insert an empty marker safely even when REST and socket requests race.
-        await tx.conversationRead.createMany({
-          data: [{ userId: callerId, conversationId }],
-          skipDuplicates: true,
-        });
-        return tx.conversationRead.updateMany({
-          where: {
-            userId: callerId,
+    const advanced = await this.prisma.$transaction(async (tx) => {
+      // Insert an empty marker safely even when REST and socket requests race.
+      await tx.conversationRead.createMany({
+        data: [{ userId: callerId, conversationId }],
+        skipDuplicates: true,
+      });
+      return tx.conversationRead.updateMany({
+        where: {
+          userId: callerId,
+          conversationId,
+          OR: [{ lastReadMessageId: null }, { lastReadMessageId: { lt: lastReadMessageId } }],
+        },
+        data: { lastReadMessageId, lastReadAt: new Date() },
+      });
+    });
+    if (advanced.count === 0) return;
+
+    if (row.type === ConversationType.GROUP) {
+      // Read fresh markers AFTER commit: concurrent readers must see each other's progress.
+      const current = await this.prisma.conversation.findUnique({
+        where: { id: conversationId },
+        include: conversationInclude,
+      });
+      if (!current) return;
+      const receipts = {
+        participantIds: current.group?.members.map((m) => m.userId) ?? [],
+        reads: current.reads,
+      };
+      const previous = row.reads.find((r) => r.userId === callerId)?.lastReadMessageId;
+      const messages = await this.prisma.message.findMany({
+        where: {
+          conversationId,
+          senderId: { not: callerId },
+          id: { lte: lastReadMessageId, ...(previous ? { gt: previous } : {}) },
+        },
+        select: { id: true, senderId: true },
+      });
+      // Group clients apply receipts to individual messages, not a cumulative watermark.
+      for (const message of messages) {
+        if (isMessageRead(message, receipts)) {
+          this.events.emit(AppEvent.MessageRead, {
             conversationId,
-            OR: [{ lastReadMessageId: null }, { lastReadMessageId: { lt: lastReadMessageId } }],
-          },
-          data: { lastReadMessageId, lastReadAt: new Date() },
-        });
-      });
-      if (advanced.count === 0) return;
-    } else {
-      await this.prisma.conversationRead.upsert({
-        where: { userId_conversationId: { userId: callerId, conversationId } },
-        create: { userId: callerId, conversationId, lastReadMessageId, lastReadAt: new Date() },
-        update: { lastReadMessageId, lastReadAt: new Date() },
-      });
+            lastReadMessageId: message.id,
+            userId: callerId,
+          } satisfies MessageReadPayload);
+        }
+      }
+      return;
     }
 
     // Marker committed; notify senders over the socket.
@@ -352,12 +377,13 @@ export class ConversationsService {
     const base = {
       id: row.id,
       lastMessage: row.lastMessage
-        ? toMessageView(
-            row.lastMessage,
-            row.type === ConversationType.DM
-              ? { participantIds: row.userChats.map((u) => u.userId), reads: row.reads }
-              : undefined,
-          )
+        ? toMessageView(row.lastMessage, {
+            participantIds:
+              row.type === ConversationType.DM
+                ? row.userChats.map((u) => u.userId)
+                : (row.group?.members.map((m) => m.userId) ?? []),
+            reads: row.reads,
+          })
         : null,
       lastActivityAt: row.lastActivityAt.toISOString(),
       unreadCount,

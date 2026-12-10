@@ -64,10 +64,13 @@ export class MessagesService {
     cursor: string | undefined,
   ): Promise<Paginated<MessageView>> {
     const conversation = await this.assertParticipant(callerId, conversationId);
-    const receipts =
-      conversation.type === ConversationType.DM
-        ? { participantIds: conversation.userChats.map((u) => u.userId), reads: conversation.reads }
-        : undefined;
+    const receipts = {
+      participantIds:
+        conversation.type === ConversationType.DM
+          ? conversation.userChats.map((u) => u.userId)
+          : (conversation.group?.members.map((m) => m.userId) ?? []),
+      reads: conversation.reads,
+    };
 
     const after = decodeCursor<HistoryCursor>(cursor);
     const rows = await this.prisma.message.findMany({

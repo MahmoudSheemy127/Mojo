@@ -11,7 +11,34 @@ const message = {
   attachments: [],
 } as MessageWithAttachments;
 
-describe('DM receipt serialization', () => {
+describe('Receipt serialization', () => {
+  it.each([null, '01ARZ3NDEKTSV4RRFFQ69G5FA0'])(
+    'keeps group messages sent when a recipient marker is %s',
+    (lastReadMessageId) => {
+      expect(
+        toMessageView(message, {
+          participantIds: ['alice', 'bob', 'carol'],
+          reads: [
+            { userId: 'bob', lastReadMessageId: id },
+            { userId: 'carol', lastReadMessageId },
+          ],
+        }).status,
+      ).toBe('sent');
+    },
+  );
+
+  it('requires every group recipient, excluding the sender and outsiders', () => {
+    const context = {
+      participantIds: ['alice', 'bob', 'carol'],
+      reads: [{ userId: 'bob', lastReadMessageId: id }],
+    };
+    expect(toMessageView(message, context).status).toBe('sent');
+    context.reads.push({ userId: 'outsider', lastReadMessageId: id });
+    expect(toMessageView(message, context).status).toBe('sent');
+    context.reads.push({ userId: 'carol', lastReadMessageId: id });
+    expect(toMessageView(message, context).status).toBe('read');
+  });
+
   it.each([
     [null, 'sent'],
     ['01ARZ3NDEKTSV4RRFFQ69G5FA0', 'sent'],
