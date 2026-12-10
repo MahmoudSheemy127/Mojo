@@ -9,6 +9,8 @@ export interface AppConfig {
   cookie: {
     domain: string;
   };
+  email: { apiKey: string; from: string; timeoutMs: number };
+  passwordReset: { ttl: number };
   jwt: {
     accessSecret: string;
     accessTtl: number; // seconds
@@ -18,7 +20,7 @@ export interface AppConfig {
   google: {
     clientId: string;
     clientSecret: string;
-    
+
     callbackUrl: string;
   };
 }
@@ -30,6 +32,12 @@ export const configuration = (): AppConfig => ({
   cookie: {
     domain: process.env.COOKIE_DOMAIN as string,
   },
+  email: {
+    apiKey: process.env.RESEND_API_KEY ?? '',
+    from: process.env.EMAIL_FROM ?? '',
+    timeoutMs: parseInt(process.env.EMAIL_TIMEOUT_MS ?? '5000', 10),
+  },
+  passwordReset: { ttl: parseInt(process.env.PASSWORD_RESET_TTL ?? '1800', 10) },
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET as string,
     accessTtl: parseInt(process.env.JWT_ACCESS_TTL ?? '900', 10),

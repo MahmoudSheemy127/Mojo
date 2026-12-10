@@ -15,7 +15,11 @@ const CFG: Record<string, unknown> = {
 
 describe('TokenService', () => {
   let service: TokenService;
-  let prisma: { token: { create: jest.Mock; update: jest.Mock; updateMany: jest.Mock } };
+  let prisma: {
+    token: { create: jest.Mock; update: jest.Mock; updateMany: jest.Mock; findUnique: jest.Mock };
+    $transaction: jest.Mock;
+    $queryRaw: jest.Mock;
+  };
   let jwt: { signAsync: jest.Mock };
 
   beforeEach(async () => {
@@ -24,7 +28,19 @@ describe('TokenService', () => {
         create: jest.fn().mockResolvedValue({}),
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({}),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({
+            userId: 'u1',
+            type: 'REFRESH',
+            revokedAt: null,
+            expiresAt: new Date(Date.now() + 60000),
+          }),
       },
+      $transaction: jest
+        .fn()
+        .mockImplementation((work: (tx: unknown) => Promise<unknown>) => work(prisma)),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'account-id' }]),
     };
     // Distinguish access vs refresh by the presence of a jti in the payload.
     jwt = {
@@ -90,7 +106,14 @@ describe('TokenService', () => {
 describe('TokenService — access token TTL (NF-10)', () => {
   it('signs an access token that expires in ≤ 15 minutes', async () => {
     const jwt = new JwtService({});
-    const prisma = { token: { create: jest.fn().mockResolvedValue({}) } };
+    const tx = {
+      token: { create: jest.fn().mockResolvedValue({}) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+    };
+    const prisma = {
+      ...tx,
+      $transaction: (work: (value: typeof tx) => Promise<unknown>) => work(tx),
+    };
     const moduleRef = await Test.createTestingModule({
       providers: [
         TokenService,

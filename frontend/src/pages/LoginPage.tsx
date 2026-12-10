@@ -6,6 +6,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { LoginForm } from '@/features/auth/components/LoginForm';
 import { SignupForm } from '@/features/auth/components/SignupForm';
 import { GoogleOAuthButton } from '@/features/auth/components/GoogleOAuthButton';
+import { ForgotPasswordForm } from '@/features/auth/components/ForgotPasswordForm';
 
 type Mode = 'login' | 'signup';
 
@@ -18,10 +19,9 @@ export default function LoginPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const requestingReset = searchParams.get('reset') === 'request';
 
-  const [mode, setMode] = useState<Mode>(
-    location.pathname === '/signup' ? 'signup' : 'login',
-  );
+  const [mode, setMode] = useState<Mode>(location.pathname === '/signup' ? 'signup' : 'login');
 
   // Keep the active tab in sync with the route (/login vs /signup).
   useEffect(() => {
@@ -38,9 +38,26 @@ export default function LoginPage() {
       ? "Google sign-in didn't complete. Please try again."
       : undefined;
 
+  if (requestingReset) {
+    return (
+      <AuthLayout>
+        <ForgotPasswordForm
+          onBack={() => {
+            void navigate('/login');
+          }}
+        />
+      </AuthLayout>
+    );
+  }
+
   return (
     <AuthLayout>
       <div className="flex flex-col gap-5">
+        {location.state?.passwordReset === true && (
+          <p role="status" className="text-sm text-text-normal">
+            Your password has been reset. Log in with your new password.
+          </p>
+        )}
         <Tabs
           items={TAB_ITEMS}
           value={mode}
@@ -58,6 +75,9 @@ export default function LoginPage() {
 
         {mode === 'login' ? (
           <LoginForm
+            onForgotPassword={() => {
+              void navigate('/login?reset=request');
+            }}
             onSwitchToSignup={() => switchMode('signup')}
             {...(oauthError ? { externalError: oauthError } : {})}
           />

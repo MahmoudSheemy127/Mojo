@@ -23,6 +23,8 @@ import { LoginDto } from './dto/login.dto';
 import type { RefreshPrincipal } from './strategies/jwt-refresh.strategy';
 import type { GoogleProfile } from './strategies/google.strategy';
 import { GoogleOAuthGuard } from './guards/google-oauth.guard';
+import { ResetRequestDto } from './dto/reset-request.dto';
+import { ResetConfirmDto } from './dto/reset-confirm.dto';
 
 const REFRESH_COOKIE = 'refreshToken';
 type RequestWithCookies = Request & { cookies?: Record<string, string>; user?: unknown };
@@ -35,6 +37,21 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly config: ConfigService,
   ) {}
+
+  @Public()
+  @Post('password-reset/request')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async requestPasswordReset(@Body() dto: ResetRequestDto) {
+    await this.auth.requestPasswordReset(dto.email);
+    return { message: 'If that email is registered, a reset link has been sent.' };
+  }
+
+  @Public()
+  @Post('password-reset/confirm')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async confirmPasswordReset(@Body() dto: ResetConfirmDto): Promise<void> {
+    await this.auth.confirmPasswordReset(dto.token, dto.newPassword);
+  }
 
   @Public()
   @Post('signup')

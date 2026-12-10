@@ -5,6 +5,9 @@ import type {
   LoginResponse,
   SignupRequest,
   SignupResponse,
+  PasswordResetRequest,
+  PasswordResetResponse,
+  PasswordResetConfirmRequest,
 } from '@/types/api';
 
 export async function login(body: LoginRequest): Promise<LoginResponse> {
@@ -20,6 +23,17 @@ export async function signup(body: SignupRequest): Promise<SignupResponse> {
 /** POST /auth/logout — invalidate the refresh token server-side (FR-03). */
 export async function logout(): Promise<void> {
   await api.post('/auth/logout');
+}
+
+export async function requestPasswordReset(
+  body: PasswordResetRequest,
+): Promise<PasswordResetResponse> {
+  const { data } = await api.post<PasswordResetResponse>('/auth/password-reset/request', body);
+  return data;
+}
+
+export async function confirmPasswordReset(body: PasswordResetConfirmRequest): Promise<void> {
+  await api.post('/auth/password-reset/confirm', body);
 }
 
 /** Full-page redirect target that starts the Google OAuth flow (FR-02). */

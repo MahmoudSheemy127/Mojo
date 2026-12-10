@@ -1,5 +1,6 @@
 // src/features/settings/api.ts
 import { api } from '@/lib/axios';
+import { requestPasswordReset as requestReset } from '@/features/auth/api';
 import type {
   AvatarUploadResponse,
   BlockedUsersResponse,
@@ -51,5 +52,5 @@ export async function unblockUser(userId: string): Promise<void> {
 
 /** POST /auth/password-reset/request — email a reset link (FR-04). */
 export async function requestPasswordReset(email: string): Promise<void> {
-  await api.post('/auth/password-reset/request', { email });
+  await requestReset({ email });
 }

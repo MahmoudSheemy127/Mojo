@@ -45,7 +45,39 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
-## Run testss
+## Password reset email setup
+
+Password reset uses the [Resend transactional email API](https://resend.com/docs/api-reference/emails/send-email).
+Create a Resend API key, verify a sending domain, and populate `RESEND_API_KEY`
+and `EMAIL_FROM` in your environment. `EMAIL_FROM` must be a plain email address
+on that verified domain. The example environment intentionally leaves both blank.
+The app can start without these values, but reset emails cannot be delivered.
+
+- `PASSWORD_RESET_TTL`: link lifetime in seconds (default `1800`, maximum `86400`).
+- `EMAIL_TIMEOUT_MS`: provider request timeout (default `5000`, maximum `30000`).
+- `WEB_ORIGIN`: trusted frontend origin used to build `/reset-password?token=...` links.
+
+The frontend calls `POST /api/auth/password-reset/request` with `{ "email": "..." }`.
+Valid requests immediately return the same `202` message for registered and unknown addresses.
+Account lookup and delivery run asynchronously so provider latency does not reveal
+whether an account exists. Delivery failures are logged without secrets;
+undelivered reset tokens are discarded where possible. Provider acceptance does
+not guarantee inbox delivery. Pending deliveries are drained before database
+shutdown, but are held in memory: abrupt process termination can lose queued work.
+Users can request another link if an email does not arrive.
+
+The emailed link opens the frontend reset form. Submit its token and a password
+of at least eight characters to `POST /api/auth/password-reset/confirm` as
+`{ "token": "...", "newPassword": "..." }`. A `204` response means the password
+was persisted, the token consumed, all existing refresh sessions revoked, and
+other outstanding reset links invalidated. Invalid or expired tokens return
+`400 RESET_TOKEN_INVALID`; invalid bodies return `422 VALIDATION_ERROR`.
+Both endpoints are public and retain the auth rate limit of 10 requests/minute/IP.
+Existing access JWTs retain their normal short lifetime. The frontend should
+return the user to login after confirmation; the included frontend flow clears
+local authentication and cached queries before showing the login success message.
+
+## Run tests
 
 ```bash
 # unit tests
