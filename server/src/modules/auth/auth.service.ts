@@ -1,5 +1,13 @@
 // src/modules/auth/auth.service.ts
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { hashPassword, verifyPassword, hashToken } from '../../common/utils/hash';
@@ -8,6 +16,7 @@ import { TokenService, TokenPair } from './token.service';
 import { SignupDto } from './dto/signup.dto';
 import { LoginDto } from './dto/login.dto';
 import type { GoogleProfile } from './strategies/google.strategy';
+import { EmailService } from '../email/email.service';
 
 /** The contract's SelfUser shape (docs/api/README.md §Shared entity types). */
 export interface SelfUser {
@@ -35,11 +44,74 @@ type UserProfile = {
 };
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleDestroy, OnModuleInit {
+  private readonly logger = new Logger(AuthService.name);
+  private readonly deliveries = new Set<Promise<void>>();
+  private stopping = false;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
+    private readonly email: EmailService,
+    private readonly config: ConfigService,
   ) {}
+
+  onModuleInit(): void {
+    this.prisma.registerShutdownTask(() => this.onModuleDestroy());
+  }
+
+  async requestPasswordReset(email: string): Promise<void> {
+    if (this.stopping) return;
+    // Do not couple response latency to account existence or provider latency.
+    // All lookup, persistence, and delivery work is performed after accepting the request.
+    const delivery = this.deliverPasswordReset(email);
+    this.deliveries.add(delivery);
+    void delivery.finally(() => this.deliveries.delete(delivery));
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.stopping = true;
+    await this.waitForPasswordResetDeliveries();
+  }
+
+  /** Also used by backend integration checks to await asynchronous delivery. */
+  async waitForPasswordResetDeliveries(): Promise<void> {
+    await Promise.all(this.deliveries);
+  }
+
+  private async deliverPasswordReset(email: string): Promise<void> {
+    let raw: string | undefined;
+    try {
+      const account = await this.prisma.account.findUnique({
+        where: { email: email.toLowerCase() },
+      });
+      if (!account) return;
+      raw = await this.tokens.issuePasswordReset(account.userId);
+      const link = new URL('/reset-password', this.config.getOrThrow<string>('webOrigin'));
+      link.searchParams.set('token', raw);
+      const ttl = this.config.get<number>('passwordReset.ttl') ?? 1800;
+      await this.email.send({
+        to: account.email,
+        subject: 'Reset your Mojo password',
+        text: `Use this link to reset your Mojo password:\n\n${link.toString()}\n\nThis link expires in ${ttl} seconds and can only be used once. If you did not request this, you can ignore this email.`,
+      });
+    } catch {
+      // Keep responses uniform. Never log the recipient, token, or provider exception.
+      this.logger.error('Password reset email could not be sent');
+      if (raw) {
+        try {
+          await this.tokens.discardPasswordReset(raw);
+        } catch {
+          this.logger.error('Undelivered password reset token could not be discarded');
+        }
+      }
+    }
+  }
+
+  async confirmPasswordReset(token: string, newPassword: string): Promise<void> {
+    const passwordHash = await hashPassword(newPassword);
+    await this.tokens.resetPassword(token, passwordHash);
+  }
 
   async signup(dto: SignupDto): Promise<AuthResult> {
     const passwordHash = await hashPassword(dto.password);
@@ -90,7 +162,7 @@ export class AuthService {
       });
     }
 
-    const pair = await this.tokens.issuePair(account.userId);
+    const pair = await this.tokens.issuePair(account.userId, account.passwordHash!);
     return { user: this.toSelfUser(account.user, account), ...pair };
   }
 

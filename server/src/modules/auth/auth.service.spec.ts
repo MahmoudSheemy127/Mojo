@@ -5,6 +5,8 @@ import { AuthService } from './auth.service';
 import { TokenService } from './token.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { hashPassword } from '../../common/utils/hash';
+import { ConfigService } from '@nestjs/config';
+import { EmailService } from '../email/email.service';
 
 const knownP2002 = (target: string[]) =>
   new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
@@ -67,6 +69,11 @@ describe('AuthService', () => {
         AuthService,
         { provide: PrismaService, useValue: prisma },
         { provide: TokenService, useValue: tokens },
+        { provide: EmailService, useValue: { send: jest.fn() } },
+        {
+          provide: ConfigService,
+          useValue: new ConfigService({ webOrigin: 'http://localhost:5173' }),
+        },
       ],
     }).compile();
 
@@ -106,7 +113,12 @@ describe('AuthService', () => {
     it('maps a username unique violation to 409 USERNAME_TAKEN', async () => {
       prisma.user.create.mockRejectedValue(knownP2002(['username']));
       await expect(
-        service.signup({ username: 'alice', email: 'a@b.com', password: 'password123', acceptedTerms: true }),
+        service.signup({
+          username: 'alice',
+          email: 'a@b.com',
+          password: 'password123',
+          acceptedTerms: true,
+        }),
       ).rejects.toMatchObject({ response: { code: 'USERNAME_TAKEN' } });
       expect(tokens.issuePair).not.toHaveBeenCalled();
     });
@@ -114,19 +126,34 @@ describe('AuthService', () => {
     it('maps an email unique violation to 409 EMAIL_TAKEN', async () => {
       prisma.user.create.mockRejectedValue(knownP2002(['email']));
       await expect(
-        service.signup({ username: 'alice', email: 'a@b.com', password: 'password123', acceptedTerms: true }),
+        service.signup({
+          username: 'alice',
+          email: 'a@b.com',
+          password: 'password123',
+          acceptedTerms: true,
+        }),
       ).rejects.toMatchObject({ response: { code: 'EMAIL_TAKEN' } });
     });
 
     it('maps the Prisma 7 driver-adapter P2002 shape to the right code (email vs username)', async () => {
       prisma.user.create.mockRejectedValueOnce(adapterP2002(['email']));
       await expect(
-        service.signup({ username: 'alice', email: 'a@b.com', password: 'password123', acceptedTerms: true }),
+        service.signup({
+          username: 'alice',
+          email: 'a@b.com',
+          password: 'password123',
+          acceptedTerms: true,
+        }),
       ).rejects.toMatchObject({ response: { code: 'EMAIL_TAKEN' } });
 
       prisma.user.create.mockRejectedValueOnce(adapterP2002(['username']));
       await expect(
-        service.signup({ username: 'alice', email: 'a@b.com', password: 'password123', acceptedTerms: true }),
+        service.signup({
+          username: 'alice',
+          email: 'a@b.com',
+          password: 'password123',
+          acceptedTerms: true,
+        }),
       ).rejects.toMatchObject({ response: { code: 'USERNAME_TAKEN' } });
     });
   });
@@ -143,7 +170,7 @@ describe('AuthService', () => {
       });
 
       const res = await service.login({ identifier: 'alice', password: 'password123' });
-      expect(tokens.issuePair).toHaveBeenCalledWith('u1');
+      expect(tokens.issuePair).toHaveBeenCalledWith('u1', passwordHash);
       expect(res.accessToken).toBe('access');
       expect(res.user.email).toBe('alice@example.com');
     });
@@ -165,9 +192,11 @@ describe('AuthService', () => {
         passwordHash,
         user: userRow(),
       });
-      await expect(service.login({ identifier: 'alice', password: 'wrong' })).rejects.toMatchObject({
-        response: { code: 'INVALID_CREDENTIALS' },
-      });
+      await expect(service.login({ identifier: 'alice', password: 'wrong' })).rejects.toMatchObject(
+        {
+          response: { code: 'INVALID_CREDENTIALS' },
+        },
+      );
     });
   });
 

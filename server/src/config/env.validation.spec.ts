@@ -25,10 +25,21 @@ describe('validateEnv', () => {
   });
 
   it('throws when a secret is too short', () => {
-    expect(() => validateEnv({ ...BASE, JWT_ACCESS_SECRET: 'short' })).toThrow(/Invalid environment/);
+    expect(() => validateEnv({ ...BASE, JWT_ACCESS_SECRET: 'short' })).toThrow(
+      /Invalid environment/,
+    );
   });
 
   it('throws when WEB_ORIGIN is not a URL', () => {
     expect(() => validateEnv({ ...BASE, WEB_ORIGIN: 'not-a-url' })).toThrow(/WEB_ORIGIN/);
+  });
+
+  it('allows deferred email credentials and validates reset delivery settings', () => {
+    const env = validateEnv({ ...BASE, RESEND_API_KEY: '', EMAIL_FROM: '' });
+    expect(env.PASSWORD_RESET_TTL).toBe(1800);
+    expect(env.EMAIL_TIMEOUT_MS).toBe(5000);
+    expect(() => validateEnv({ ...BASE, EMAIL_FROM: 'invalid' })).toThrow(/EMAIL_FROM/);
+    expect(() => validateEnv({ ...BASE, PASSWORD_RESET_TTL: '0' })).toThrow(/PASSWORD_RESET_TTL/);
+    expect(() => validateEnv({ ...BASE, EMAIL_TIMEOUT_MS: '30001' })).toThrow(/EMAIL_TIMEOUT_MS/);
   });
 });

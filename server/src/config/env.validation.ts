@@ -27,6 +27,10 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_CALLBACK_URL: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.union([z.literal(''), z.email()]).optional(),
+  EMAIL_TIMEOUT_MS: z.coerce.number().int().positive().max(30000).default(5000),
+  PASSWORD_RESET_TTL: z.coerce.number().int().positive().max(86400).default(1800),
 
   // Observability — Sentry + log level. SENTRY_DSN absent ⇒ Sentry disabled.
   // Note: instrument.ts reads process.env directly (it runs before ConfigModule);
@@ -35,9 +39,7 @@ const EnvSchema = z.object({
   SENTRY_ENVIRONMENT: z.enum(['development', 'staging', 'production']).default('development'),
   SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0),
   SENTRY_PROFILES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0),
-  LOG_LEVEL: z
-    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace'])
-    .default('info'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

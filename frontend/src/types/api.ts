@@ -50,6 +50,10 @@ export type UserSearchResponse =
 // ── Auth: password reset request (FR-04, surfaced in Settings) ──
 export type PasswordResetRequest =
   operations['requestPasswordReset']['requestBody']['content']['application/json'];
+export type PasswordResetResponse =
+  operations['requestPasswordReset']['responses']['202']['content']['application/json'];
+export type PasswordResetConfirmRequest =
+  operations['confirmPasswordReset']['requestBody']['content']['application/json'];
 
 // ── Auth: login ─────────────────────────────────────────────────
 export type LoginRequest =

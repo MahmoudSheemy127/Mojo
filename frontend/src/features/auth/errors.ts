@@ -21,6 +21,22 @@ function status(error: unknown): number | undefined {
   return error instanceof AxiosError ? error.response?.status : undefined;
 }
 
+export function isInvalidResetToken(error: unknown): boolean {
+  return (
+    (status(error) === 400 || status(error) === 410) &&
+    getApiError(error)?.code === 'RESET_TOKEN_INVALID'
+  );
+}
+
+export function passwordResetError(error: unknown): string {
+  if (isInvalidResetToken(error))
+    return 'This reset link is invalid or has expired. Request a new link.';
+  if (status(error) === 422)
+    return 'Check your details. Your new password must be at least 8 characters.';
+  if (status(error) === 429) return 'Too many attempts. Please try again later.';
+  return 'Something went wrong. Please try again.';
+}
+
 /** Maps a login failure to banner text (never reveals which field was wrong). */
 export function parseLoginError(error: unknown): AuthErrorInfo {
   switch (status(error)) {

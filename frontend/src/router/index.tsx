@@ -1,6 +1,7 @@
 // src/router/index.tsx
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import LoginPage from '@/pages/LoginPage';
+import ResetPasswordPage from '@/pages/ResetPasswordPage';
 import HomePage from '@/pages/HomePage';
 import SettingsPage from '@/pages/SettingsPage';
 import AppLayout from '@/layouts/AppLayout';
@@ -9,6 +10,7 @@ import { ProtectedRoute } from './ProtectedRoute';
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/signup', element: <LoginPage /> },
+  { path: '/reset-password', element: <ResetPasswordPage /> },
   {
     element: <ProtectedRoute />,
     children: [
