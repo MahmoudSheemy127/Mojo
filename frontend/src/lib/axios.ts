@@ -2,6 +2,7 @@
 import axios, {
   type AxiosError,
   type InternalAxiosRequestConfig,
+  type AxiosRequestConfig,
 } from 'axios';
 import { useAuthStore } from '@/store/authStore';
 import type { RefreshResponse } from '@/types/api';
@@ -21,14 +22,18 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
+export type ApiRequestConfig = AxiosRequestConfig & { skipAuthRefresh?: boolean };
+type RetriableConfig = InternalAxiosRequestConfig & {
+  _retried?: boolean;
+  skipAuthRefresh?: boolean;
+};
 
 // Response interceptor: transparent access-token refresh on a single 401.
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const config = error.config as RetriableConfig | undefined;
-    if (error.response?.status === 401 && config && !config._retried) {
+    if (error.response?.status === 401 && config && !config._retried && !config.skipAuthRefresh && config.url !== '/auth/refresh') {
       config._retried = true;
       try {
         const { data } = await api.post<RefreshResponse>('/auth/refresh');

@@ -6,10 +6,12 @@ import HomePage from '@/pages/HomePage';
 import SettingsPage from '@/pages/SettingsPage';
 import AppLayout from '@/layouts/AppLayout';
 import { ProtectedRoute } from './ProtectedRoute';
+import { oauthLoader } from './oauthLoader';
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/signup', element: <LoginPage /> },
+  { path: '/oauth', loader: oauthLoader, element: <p role="status">Completing sign-in...</p> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
   {
     element: <ProtectedRoute />,

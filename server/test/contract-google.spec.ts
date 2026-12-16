@@ -15,6 +15,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { GoogleStrategy } from '../src/modules/auth/strategies/google.strategy';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { RedisService } from '../src/redis/redis.service';
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://localhost:5173';
 
@@ -40,6 +41,7 @@ describe('Google OAuth contract — start & failure (real strategy)', () => {
 
   afterAll(async () => {
     await app.close();
+    await app.get(RedisService).quit();
   });
 
   const server = () => app.getHttpServer();
@@ -103,13 +105,14 @@ describe('Google OAuth contract — successful callback (stubbed strategy)', () 
   afterAll(async () => {
     await prisma.user.deleteMany();
     await app.close();
+    await app.get(RedisService).quit();
   });
 
   it('provisions the user, sets an httpOnly refresh cookie, and redirects with NO token in the URL', async () => {
     const res = await request(app.getHttpServer()).get('/api/auth/google/callback');
 
     expect(res.status).toBe(302);
-    expect(res.headers.location).toBe(`${WEB_ORIGIN}/auth/callback`);
+    expect(res.headers.location).toBe(`${WEB_ORIGIN}/oauth`);
     // Handoff keeps the access token out of the URL (auth.md recommendation).
     expect(res.headers.location).not.toContain('accessToken');
     expect(res.headers.location).not.toContain('#');
@@ -118,6 +121,18 @@ describe('Google OAuth contract — successful callback (stubbed strategy)', () 
     const cookie = setCookie.find((c) => c.startsWith('refreshToken='));
     expect(cookie).toBeDefined();
     expect(cookie).toContain('HttpOnly');
+
+    const refresh = await request(app.getHttpServer())
+      .post('/api/auth/refresh')
+      .set('Cookie', cookie!.split(';')[0])
+      .expect(200);
+    expect(typeof refresh.body.accessToken).toBe('string');
+    expect(refresh.body).not.toHaveProperty('refreshToken');
+    const me = await request(app.getHttpServer())
+      .get('/api/users/me')
+      .set('Authorization', `Bearer ${refresh.body.accessToken}`)
+      .expect(200);
+    expect(me.body.email).toBe('oauth.user@example.com');
 
     // The find-or-create persisted a passwordless account linked to Google.
     const account = await prisma.account.findUnique({

@@ -125,7 +125,7 @@ export class AuthController {
     try {
       const { refreshToken } = await this.auth.oauthLogin(profile);
       this.setRefreshCookie(res, refreshToken);
-      res.redirect(`${webOrigin}/auth/callback`);
+      res.redirect(`${webOrigin}/oauth`);
     } catch {
       res.redirect(`${webOrigin}/login?error=oauth_failed`);
     }
