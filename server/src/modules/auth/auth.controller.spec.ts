@@ -9,6 +9,7 @@ const CFG: Record<string, unknown> = {
   nodeEnv: 'test',
   'cookie.domain': 'localhost',
   'jwt.refreshTtl': 2592000,
+  webOrigin: 'http://localhost:5173',
 };
 
 const principal: AuthUser = { id: 'u1', username: 'alice', email: 'alice@example.com' };
@@ -20,16 +21,22 @@ describe('AuthController', () => {
     login: jest.Mock;
     refresh: jest.Mock;
     logout: jest.Mock;
+    oauthLogin: jest.Mock;
   };
 
-  const mockRes = () => ({ cookie: jest.fn(), clearCookie: jest.fn() });
+  const mockRes = () => ({ cookie: jest.fn(), clearCookie: jest.fn(), redirect: jest.fn() });
 
   beforeEach(async () => {
     auth = {
-      signup: jest.fn().mockResolvedValue({ user: { id: 'u1' }, accessToken: 'a', refreshToken: 'r' }),
-      login: jest.fn().mockResolvedValue({ user: { id: 'u1' }, accessToken: 'a', refreshToken: 'r' }),
+      signup: jest
+        .fn()
+        .mockResolvedValue({ user: { id: 'u1' }, accessToken: 'a', refreshToken: 'r' }),
+      login: jest
+        .fn()
+        .mockResolvedValue({ user: { id: 'u1' }, accessToken: 'a', refreshToken: 'r' }),
       refresh: jest.fn().mockResolvedValue({ accessToken: 'a2', refreshToken: 'r2' }),
       logout: jest.fn().mockResolvedValue(undefined),
+      oauthLogin: jest.fn().mockResolvedValue({ refreshToken: 'google-refresh' }),
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -62,8 +69,42 @@ describe('AuthController', () => {
   it('login sets the refresh cookie', async () => {
     const res = mockRes();
     await controller.login({ identifier: 'a', password: 'x' }, res as never);
-    expect(res.cookie).toHaveBeenCalledWith('refreshToken', 'r', expect.objectContaining({ httpOnly: true }));
+    expect(res.cookie).toHaveBeenCalledWith(
+      'refreshToken',
+      'r',
+      expect.objectContaining({ httpOnly: true }),
+    );
   });
+
+  it('hands Google login to the public frontend OAuth route after setting the cookie', async () => {
+    const res = mockRes();
+    const profile = { providerUserId: 'google-1', email: 'alice@example.com' };
+    await controller.googleCallback({ user: profile } as never, res as never);
+    expect(auth.oauthLogin).toHaveBeenCalledWith(profile);
+    expect(res.cookie).toHaveBeenCalledWith(
+      'refreshToken',
+      'google-refresh',
+      expect.objectContaining({ httpOnly: true, path: '/api/auth' }),
+    );
+    expect(res.redirect).toHaveBeenCalledWith('http://localhost:5173/oauth');
+    expect(res.cookie.mock.invocationCallOrder[0]).toBeLessThan(
+      res.redirect.mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each(['missing profile', 'issuance failure'])(
+    'redirects %s to the login error without a cookie',
+    async (failure) => {
+      const res = mockRes();
+      auth.oauthLogin.mockRejectedValue(new Error('issuance failed'));
+      await controller.googleCallback(
+        { user: failure === 'missing profile' ? null : {} } as never,
+        res as never,
+      );
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith('http://localhost:5173/login?error=oauth_failed');
+    },
+  );
 
   it('refresh rotates using the refresh principal and resets the cookie', async () => {
     const res = mockRes();
@@ -81,7 +122,10 @@ describe('AuthController', () => {
     await controller.logout(principal, req as never, res as never, undefined);
 
     expect(auth.logout).toHaveBeenCalledWith('u1', 'raw', false);
-    expect(res.clearCookie).toHaveBeenCalledWith('refreshToken', expect.objectContaining({ path: '/api/auth' }));
+    expect(res.clearCookie).toHaveBeenCalledWith(
+      'refreshToken',
+      expect.objectContaining({ path: '/api/auth' }),
+    );
   });
 
   it('logout?all=true requests revoke-all', async () => {

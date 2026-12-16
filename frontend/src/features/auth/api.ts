@@ -1,5 +1,5 @@
 // src/features/auth/api.ts
-import { api } from '@/lib/axios';
+import { api, type ApiRequestConfig } from '@/lib/axios';
 import type {
   LoginRequest,
   LoginResponse,
@@ -8,6 +8,8 @@ import type {
   PasswordResetRequest,
   PasswordResetResponse,
   PasswordResetConfirmRequest,
+  RefreshResponse,
+  SelfUser,
 } from '@/types/api';
 
 export async function login(body: LoginRequest): Promise<LoginResponse> {
@@ -18,6 +20,22 @@ export async function login(body: LoginRequest): Promise<LoginResponse> {
 export async function signup(body: SignupRequest): Promise<SignupResponse> {
   const { data } = await api.post<SignupResponse>('/auth/signup', body);
   return data;
+}
+
+/** Exchange the httpOnly OAuth cookie, then identify its authenticated user. */
+export async function completeOAuth(signal: AbortSignal): Promise<LoginResponse> {
+  const { data: { accessToken } } = await api.post<RefreshResponse>(
+    '/auth/refresh', undefined, { signal },
+  );
+  const profileConfig: ApiRequestConfig = {
+    signal,
+    headers: { Authorization: `Bearer ${accessToken}` },
+    // A freshly issued token being rejected must fail this handoff; silently
+    // rotating it would leave the returned session holding the rejected token.
+    skipAuthRefresh: true,
+  };
+  const { data: user } = await api.get<SelfUser>('/users/me', profileConfig);
+  return { user, accessToken };
 }
 
 /** POST /auth/logout — invalidate the refresh token server-side (FR-03). */

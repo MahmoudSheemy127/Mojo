@@ -871,6 +871,7 @@ export interface components {
             /** @description Null when soft-deleted (FR-16). */
             content: string | null;
             attachments: components["schemas"]["Attachment"][];
+            /** @description For DMs, read when the other participant marker covers this message ID; otherwise sent. */
             status: components["schemas"]["MessageStatus"];
             /** Format: date-time */
             createdAt: string;
